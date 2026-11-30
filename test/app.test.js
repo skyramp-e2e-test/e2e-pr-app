@@ -68,3 +68,32 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+test('GET /api/items/recount answers, once it finishes, with the item count in the shape of /api/items/count', async (t) => {
+  const pool = fakePool([{ count: 3 }]);
+  await withServer(pool, async (base) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const pending = fetch(`${base}/api/items/recount`);
+      // Let the request reach the handler, which then waits on the mocked timer.
+      for (let i = 0; i < 20; i += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      assert.equal(pool.queries.length, 0);
+      t.mock.timers.tick(2 * 60 * 60 * 1000);
+      const res = await pending;
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type'), /application\/json/);
+      assert.deepEqual(await res.json(), { count: 3 });
+      const counts = pool.queries.filter((q) => /COUNT\(\*\).*FROM items/.test(q.sql));
+      assert.equal(pool.queries.length, 1);
+      assert.equal(counts.length, 1);
+    } finally {
+      t.mock.timers.reset();
+    }
+
+    const countRes = await fetch(`${base}/api/items/count`);
+    assert.equal(countRes.status, 200);
+    assert.deepEqual(await countRes.json(), { count: 3 });
+  });
+});
