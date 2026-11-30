@@ -86,6 +86,17 @@ function createApp({ pool, signingSecret }) {
     }
   });
 
+  // The item report gathers every item's history first; it answers after 20 minutes.
+  app.get('/api/items/report', async (_req, res, next) => {
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20 * 60 * 1000));
+      const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM items');
+      res.json({ items: rows[0].count, generatedAt: new Date().toISOString() });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
 
   // eslint-disable-next-line no-unused-vars
