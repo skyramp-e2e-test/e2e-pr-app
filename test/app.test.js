@@ -62,6 +62,69 @@ test('POST /api/items creates an item with the trimmed name', async () => {
   });
 });
 
+// Stand-in for the pg pool whose INSERT echoes the stored name back as the row.
+function echoPool() {
+  const queries = [];
+  return {
+    queries,
+    query: async (sql, params) => {
+      queries.push({ sql, params });
+      return { rows: [{ id: 1, name: params[0], created_at: '2026-01-01T00:00:00Z' }] };
+    },
+  };
+}
+
+async function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+test('POST /api/items rejects a name over 50 characters and writes nothing', async () => {
+  for (const name of ['a'.repeat(51), 'a'.repeat(1000)]) {
+    const pool = fakePool();
+    await withServer(pool, async (base) => {
+      const res = await postItem(base, name);
+      assert.equal(res.status, 400);
+      const body = await res.json();
+      assert.equal(typeof body.error, 'string');
+      assert.match(body.error, /too long/i);
+      assert.equal(pool.queries.length, 0);
+    });
+  }
+});
+
+test('POST /api/items accepts a name of exactly 50 characters unchanged', async () => {
+  const pool = echoPool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'a'.repeat(50));
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, 'a'.repeat(50));
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, ['a'.repeat(50)]);
+  });
+});
+
+test('POST /api/items applies the 50-character limit to the trimmed name', async () => {
+  const padded = echoPool();
+  await withServer(padded, async (base) => {
+    const res = await postItem(base, '   ' + 'a'.repeat(50) + '   ');
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, 'a'.repeat(50));
+    assert.deepEqual(padded.queries[0].params, ['a'.repeat(50)]);
+  });
+
+  const tooLong = fakePool();
+  await withServer(tooLong, async (base) => {
+    const res = await postItem(base, '  ' + 'a'.repeat(51) + '  ');
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /too long/i);
+    assert.equal(tooLong.queries.length, 0);
+  });
+});
+
 test('GET /api/me without a session returns 401', async () => {
   await withServer(fakePool(), async (base) => {
     const res = await fetch(`${base}/api/me`);
