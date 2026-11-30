@@ -81,6 +81,8 @@ function createApp({ pool, signingSecret }) {
         [name]
       );
       res.status(201).json(rows[0]);
+      // Tell the team's chat about each new item (best effort; never blocks the answer).
+      fetch('https://hooks.chat.example.com/items', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: `New item: ${rows[0].name}` }) }).catch(() => {});
     } catch (err) {
       next(err);
     }
