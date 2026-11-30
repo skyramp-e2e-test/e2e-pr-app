@@ -64,7 +64,7 @@ function createApp({ pool, signingSecret }) {
   app.get('/api/items', async (_req, res, next) => {
     try {
       const { rows } = await pool.query(
-        'SELECT id, name, created_at FROM items ORDER BY id'
+        'SELECT id, name, created_at FROM items ORDER BY id LIMIT 10000'
       );
       res.json(rows);
     } catch (err) {
