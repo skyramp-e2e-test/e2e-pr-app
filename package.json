@@ -1,7 +1,7 @@
 {
   "name": "e2e-pr-app",
   "version": "1.0.0",
-  "private": true,
+  "private": true,,
   "description": "Small Express + PostgreSQL app for pull request runs",
   "main": "src/server.js",
   "scripts": {
