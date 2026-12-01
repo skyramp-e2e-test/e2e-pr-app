@@ -6,7 +6,7 @@ A small Node.js (Express) + PostgreSQL app used to test Testbot runs on pull req
 
 | Path | Description |
 | --- | --- |
-| `GET /` | Home page |
+| `GET /` | Home page (links to Items) |
 | `GET /login` | Login page (form posts to `POST /login`) |
 | `GET /items` | Items page: lists items and lets you add new ones |
 | `GET /api/items` | JSON list of items |
