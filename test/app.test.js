@@ -62,6 +62,63 @@ test('POST /api/items creates an item with the trimmed name', async () => {
   });
 });
 
+function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+async function assertNameTooLong(name) {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(typeof body.error, 'string');
+    assert.match(body.error, /too long/i);
+    assert.equal(pool.queries.length, 0);
+  });
+}
+
+async function assertNameStored(sent, stored) {
+  const pool = fakePool([{ id: 7, name: stored, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, sent);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, stored);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [stored]);
+  });
+}
+
+test('POST /api/items rejects a 51-character name and writes nothing', async () => {
+  await assertNameTooLong('a'.repeat(51));
+});
+
+test('POST /api/items rejects a 1000-character name and writes nothing', async () => {
+  await assertNameTooLong('a'.repeat(1000));
+});
+
+test('POST /api/items creates an item with a name of exactly 50 characters', async () => {
+  await assertNameStored('a'.repeat(50), 'a'.repeat(50));
+});
+
+test('POST /api/items does not count surrounding whitespace toward the 50-character limit', async () => {
+  await assertNameStored('  ' + 'a'.repeat(50) + '   ', 'a'.repeat(50));
+});
+
+test('POST /api/items rejects a name of 51 characters after trimming', async () => {
+  await assertNameTooLong(' ' + 'a'.repeat(51) + ' ');
+});
+
+test('POST /api/items counts inner whitespace toward the limit and stores it unchanged', async () => {
+  const name = 'a b'.repeat(16) + 'aa';
+  assert.equal(name.length, 50);
+  await assertNameStored(name, name);
+});
+
 test('GET /api/me without a session returns 401', async () => {
   await withServer(fakePool(), async (base) => {
     const res = await fetch(`${base}/api/me`);
