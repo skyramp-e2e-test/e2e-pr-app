@@ -68,3 +68,65 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+async function postItem(base, name) {
+  const res = await fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+async function expectTooLong(name) {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const { status, body } = await postItem(base, name);
+    assert.equal(status, 400);
+    assert.equal(body.error, 'name is too long');
+    assert.equal(pool.queries.length, 0);
+  });
+}
+
+async function expectCreated(name, stored) {
+  const pool = fakePool([{ id: 1, name: stored, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const { status, body } = await postItem(base, name);
+    assert.equal(status, 201);
+    assert.equal(body.name, stored);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [stored]);
+  });
+}
+
+test('POST /api/items rejects a 51-character name with 400 and writes nothing', async () => {
+  await expectTooLong('a'.repeat(51));
+
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'name=' + 'b'.repeat(51),
+    });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, 'name is too long');
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items creates an item whose name is exactly 50 characters', async () => {
+  await expectCreated('a'.repeat(50), 'a'.repeat(50));
+});
+
+test('POST /api/items applies the length limit to the trimmed name, counting inner spaces', async () => {
+  await expectCreated('  ' + 'a'.repeat(50) + '  ', 'a'.repeat(50));
+  await expectTooLong('  ' + 'a'.repeat(51) + ' ');
+  await expectTooLong('a'.repeat(25) + ' ' + 'a'.repeat(25));
+});
+
+test('POST /api/items counts emoji as one character each toward the 50-character limit', async () => {
+  await expectCreated('😀'.repeat(26), '😀'.repeat(26));
+  await expectCreated('😀'.repeat(50), '😀'.repeat(50));
+  await expectTooLong('😀'.repeat(51));
+});
