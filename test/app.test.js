@@ -68,3 +68,32 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+test('GET /api/items/count returns the count from a COUNT(*) over items', async () => {
+  const pool = fakePool([{ count: 7 }]);
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items/count`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { count: 7 });
+    assert.equal(pool.queries.length, 1);
+    assert.match(pool.queries[0].sql, /count\(\*\)/i);
+    assert.match(pool.queries[0].sql, /from items/i);
+  });
+});
+
+test('GET /api/items/count answers a database failure as GET /api/items does', async () => {
+  const pool = {
+    query: async () => {
+      throw new Error('db down');
+    },
+  };
+  await withServer(pool, async (base) => {
+    const countRes = await fetch(`${base}/api/items/count`);
+    assert.equal(countRes.status, 500);
+    assert.deepEqual(await countRes.json(), { error: 'Internal server error' });
+
+    const listRes = await fetch(`${base}/api/items`);
+    assert.equal(listRes.status, countRes.status);
+    assert.deepEqual(await listRes.json(), { error: 'Internal server error' });
+  });
+});
