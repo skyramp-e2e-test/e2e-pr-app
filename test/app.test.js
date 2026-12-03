@@ -62,6 +62,27 @@ test('POST /api/items creates an item with the trimmed name', async () => {
   });
 });
 
+// Stand-in for a pg pool whose database is unreachable.
+function failingPool() {
+  return {
+    query: async () => {
+      throw new Error('db down');
+    },
+  };
+}
+
+test('GET /api/items/count answers 500 like GET /api/items when the query fails', async () => {
+  await withServer(failingPool(), async (base) => {
+    const countRes = await fetch(`${base}/api/items/count`);
+    assert.equal(countRes.status, 500);
+    assert.deepEqual(await countRes.json(), { error: 'Internal server error' });
+
+    const listRes = await fetch(`${base}/api/items`);
+    assert.equal(listRes.status, 500);
+    assert.deepEqual(await listRes.json(), { error: 'Internal server error' });
+  });
+});
+
 test('GET /api/me without a session returns 401', async () => {
   await withServer(fakePool(), async (base) => {
     const res = await fetch(`${base}/api/me`);
