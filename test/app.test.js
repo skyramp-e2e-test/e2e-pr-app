@@ -68,3 +68,16 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+test('GET /api/items/count returns 500 when the database query fails', async () => {
+  const pool = {
+    query: async () => {
+      throw new Error('db down');
+    },
+  };
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items/count`);
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: 'Internal server error' });
+  });
+});
