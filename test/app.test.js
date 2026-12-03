@@ -68,3 +68,55 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+test('GET /api/time returns 200 with only `now` as an ISO 8601 UTC string', async () => {
+  await withServer(fakePool(), async (base) => {
+    const res = await fetch(`${base}/api/time`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /application\/json/);
+    const body = await res.json();
+    assert.deepEqual(Object.keys(body), ['now']);
+    assert.equal(typeof body.now, 'string');
+    assert.match(body.now, ISO_UTC);
+    assert.equal(new Date(body.now).toISOString(), body.now);
+  });
+});
+
+test('GET /api/time reports the server clock at the moment of each request', async () => {
+  await withServer(fakePool(), async (base) => {
+    const before = Date.now();
+    const first = await (await fetch(`${base}/api/time`)).json();
+    const after = Date.now();
+    const now1 = Date.parse(first.now);
+    assert.ok(now1 >= before - 5, `${first.now} is earlier than the request start`);
+    assert.ok(now1 <= after + 5, `${first.now} is later than the request end`);
+
+    // Let the clock move on so a value fixed at start-up would show.
+    while (Date.now() <= now1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const second = await (await fetch(`${base}/api/time`)).json();
+    assert.ok(Date.parse(second.now) > now1, `${second.now} is not later than ${first.now}`);
+  });
+});
+
+test('GET /api/time needs no session and runs no database query', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/time`);
+    assert.equal(res.status, 200);
+    assert.match((await res.json()).now, ISO_UTC);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('GET /api/time still answers when the database is down', async () => {
+  const pool = { query: async () => { throw new Error('db down'); } };
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/time`);
+    assert.equal(res.status, 200);
+    assert.match((await res.json()).now, ISO_UTC);
+  });
+});
