@@ -68,3 +68,58 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+test('GET /api/time returns the current server time as an ISO-8601 UTC string', async () => {
+  await withServer(fakePool(), async (base) => {
+    const before = Date.now();
+    const res = await fetch(`${base}/api/time`);
+    const after = Date.now();
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /application\/json/);
+    const body = await res.json();
+    assert.deepEqual(Object.keys(body), ['now']);
+    assert.match(body.now, ISO_UTC);
+    const now = Date.parse(body.now);
+    assert.ok(now >= before - 1000, `${body.now} is earlier than the request`);
+    assert.ok(now <= after + 1000, `${body.now} is later than the response`);
+  });
+});
+
+test('GET /api/time reads the time on each request', async () => {
+  await withServer(fakePool(), async (base) => {
+    const firstRes = await fetch(`${base}/api/time`);
+    assert.equal(firstRes.status, 200);
+    const first = await firstRes.json();
+    // Wait until the clock has moved at least 20 ms past the first answer.
+    const target = Date.parse(first.now) + 20;
+    while (Date.now() <= target) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const secondRes = await fetch(`${base}/api/time`);
+    assert.equal(secondRes.status, 200);
+    const second = await secondRes.json();
+    assert.ok(
+      Date.parse(second.now) > Date.parse(first.now),
+      `second ${second.now} is not later than first ${first.now}`
+    );
+  });
+});
+
+test('GET /api/time needs no session and makes no database query', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const anonymous = await fetch(`${base}/api/time`);
+    assert.equal(anonymous.status, 200);
+    assert.match((await anonymous.json()).now, ISO_UTC);
+
+    const tampered = await fetch(`${base}/api/time`, {
+      headers: { cookie: 'session=s%3Afoo.bad' },
+    });
+    assert.equal(tampered.status, 200);
+    assert.match((await tampered.json()).now, ISO_UTC);
+
+    assert.equal(pool.queries.length, 0);
+  });
+});
