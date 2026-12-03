@@ -68,3 +68,52 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+test('GET /api/time without a session returns 200 with only a now string', async () => {
+  await withServer(fakePool(), async (base) => {
+    const res = await fetch(`${base}/api/time`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /application\/json/);
+    const body = await res.json();
+    assert.deepEqual(Object.keys(body), ['now']);
+    assert.equal(typeof body.now, 'string');
+  });
+});
+
+test('GET /api/time returns the current time as an ISO 8601 UTC string', async () => {
+  await withServer(fakePool(), async (base) => {
+    const before = Date.now();
+    const res = await fetch(`${base}/api/time`);
+    const after = Date.now();
+    const body = await res.json();
+    assert.match(body.now, ISO_UTC);
+    assert.equal(new Date(body.now).toISOString(), body.now);
+    const at = Date.parse(body.now);
+    assert.ok(before <= at && at <= after, `${body.now} not within [${before}, ${after}]`);
+  });
+});
+
+test('GET /api/time computes the time on each request', async () => {
+  // Yield until the clock reads later than `mark`, so each request starts strictly after it.
+  const clockPasses = async (mark) => {
+    while (Date.now() <= mark) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const timeWithin = async (base) => {
+    const before = Date.now();
+    const res = await fetch(`${base}/api/time`);
+    const after = Date.now();
+    const { now } = await res.json();
+    const at = Date.parse(now);
+    assert.ok(before <= at && at <= after, `${now} not within [${before}, ${after}]`);
+    return at;
+  };
+  await withServer(fakePool(), async (base) => {
+    await clockPasses(Date.now());
+    const first = await timeWithin(base);
+    await clockPasses(first);
+    const second = await timeWithin(base);
+    assert.ok(second > first, `second ${second} not after first ${first}`);
+  });
+});
