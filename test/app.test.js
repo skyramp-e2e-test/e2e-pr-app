@@ -68,3 +68,59 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+async function assertNameRejectedAsTooLong(name) {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(pool.queries.length, 0);
+  });
+}
+
+async function assertNameStoredAs(name, stored) {
+  const pool = fakePool([{ id: 7, name: stored, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 201);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [stored]);
+  });
+}
+
+test('POST /api/items rejects a 51-character name as too long and writes nothing', async () => {
+  await assertNameRejectedAsTooLong('a'.repeat(51));
+});
+
+test('POST /api/items creates an item with a name of exactly 50 characters', async () => {
+  await assertNameStoredAs('a'.repeat(50), 'a'.repeat(50));
+});
+
+test('POST /api/items rejects a 5000-character name as too long and writes nothing', async () => {
+  await assertNameRejectedAsTooLong('a'.repeat(5000));
+});
+
+test('POST /api/items accepts 50 characters padded with whitespace and stores them trimmed', async () => {
+  await assertNameStoredAs('   ' + 'a'.repeat(50) + '   ', 'a'.repeat(50));
+});
+
+test('POST /api/items rejects 51 characters padded with whitespace as too long', async () => {
+  await assertNameRejectedAsTooLong('\t' + 'b'.repeat(51) + '\n');
+});
+
+test('POST /api/items accepts a name of 50 accented characters', async () => {
+  await assertNameStoredAs('é'.repeat(50), 'é'.repeat(50));
+});
+
+test('POST /api/items rejects a name of 51 accented characters as too long', async () => {
+  await assertNameRejectedAsTooLong('é'.repeat(51));
+});
