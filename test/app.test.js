@@ -68,3 +68,32 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+test('GET /api/items/count without a session returns 200 with the COUNT over items', async () => {
+  const pool = fakePool([{ count: 3 }]);
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items/count`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /application\/json/);
+    assert.deepEqual(await res.json(), { count: 3 });
+    assert.equal(pool.queries.length, 1);
+    assert.match(pool.queries[0].sql, /COUNT\(\*\)/i);
+    assert.match(pool.queries[0].sql, /FROM items/i);
+  });
+});
+
+test('GET /api/items/count answers a database failure with 500 and keeps serving', async () => {
+  const pool = {
+    query: async () => {
+      throw new Error('db down');
+    },
+  };
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items/count`);
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: 'Internal server error' });
+
+    const health = await fetch(`${base}/health`);
+    assert.equal(health.status, 200);
+  });
+});
