@@ -68,3 +68,82 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+async function postItem(base, body) {
+  const res = await fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test('POST /api/items refuses a 51-character name with 400 and writes nothing', async () => {
+  for (const name of ['a'.repeat(51), 'a'.repeat(49) + ' b']) {
+    const pool = fakePool();
+    await withServer(pool, async (base) => {
+      const res = await postItem(base, { name });
+      assert.equal(res.status, 400);
+      assert.equal(typeof res.body.error, 'string');
+      assert.ok(res.body.error.length > 0);
+      assert.equal(pool.queries.length, 0);
+    });
+  }
+});
+
+test('POST /api/items creates an item whose name is exactly 50 characters', async () => {
+  const name = 'a'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, { name });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.name, name);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items counts the name length after trimming surrounding whitespace', async () => {
+  const fifty = 'a'.repeat(50);
+  const accepted = fakePool([{ id: 1, name: fifty, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(accepted, async (base) => {
+    const res = await postItem(base, { name: '   ' + fifty + '   ' });
+    assert.equal(res.status, 201);
+    assert.deepEqual(accepted.queries[0].params, [fifty]);
+  });
+
+  const refused = fakePool();
+  await withServer(refused, async (base) => {
+    const res = await postItem(base, { name: ' ' + 'a'.repeat(51) + ' ' });
+    assert.equal(res.status, 400);
+    assert.equal(refused.queries.length, 0);
+  });
+});
+
+test('POST /api/items creates an item whose name is 50 emoji (one character each)', async () => {
+  const name = '😀'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, { name });
+    assert.equal(res.status, 201);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items refuses a name of 51 emoji with 400 and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, { name: '😀'.repeat(51) });
+    assert.equal(res.status, 400);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items creates an item whose name is 26 emoji', async () => {
+  const name = '😀'.repeat(26);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, { name });
+    assert.equal(res.status, 201);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
