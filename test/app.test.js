@@ -62,6 +62,57 @@ test('POST /api/items creates an item with the trimmed name', async () => {
   });
 });
 
+function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+test('POST /api/items accepts a name of exactly 50 characters', async () => {
+  const name = 'a'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, name);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items refuses a name over 50 characters and writes nothing', async () => {
+  for (const name of ['a'.repeat(51), 'a'.repeat(10000)]) {
+    const pool = fakePool();
+    await withServer(pool, async (base) => {
+      const res = await postItem(base, name);
+      assert.equal(res.status, 400);
+      assert.deepEqual(await res.json(), { error: 'name is too long' });
+      assert.equal(pool.queries.length, 0);
+    });
+  }
+});
+
+test('POST /api/items measures the name length after trimming', async () => {
+  const fifty = 'a'.repeat(50);
+  const accepted = fakePool([{ id: 1, name: fifty, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(accepted, async (base) => {
+    const res = await postItem(base, `   ${fifty}   `);
+    assert.equal(res.status, 201);
+    assert.equal(accepted.queries.length, 1);
+    assert.deepEqual(accepted.queries[0].params, [fifty]);
+  });
+
+  const refused = fakePool();
+  await withServer(refused, async (base) => {
+    const res = await postItem(base, ` ${'a'.repeat(51)} `);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(refused.queries.length, 0);
+  });
+});
+
 test('GET /api/me without a session returns 401', async () => {
   await withServer(fakePool(), async (base) => {
     const res = await fetch(`${base}/api/me`);
