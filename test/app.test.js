@@ -62,6 +62,57 @@ test('POST /api/items creates an item with the trimmed name', async () => {
   });
 });
 
+function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+async function assertNameRejectedAsTooLong(name) {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(pool.queries.length, 0);
+  });
+}
+
+async function assertNameCreatedAs(name, stored) {
+  const pool = fakePool([{ id: 1, name: stored, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, stored);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [stored]);
+  });
+}
+
+test('POST /api/items rejects a name over 50 characters and writes nothing', async () => {
+  await assertNameRejectedAsTooLong('a'.repeat(51));
+  await assertNameRejectedAsTooLong('a'.repeat(1000));
+});
+
+test('POST /api/items accepts a name of exactly 50 characters', async () => {
+  await assertNameCreatedAs('a'.repeat(50), 'a'.repeat(50));
+});
+
+test('POST /api/items applies the 50-character limit to the trimmed name', async () => {
+  await assertNameCreatedAs('   ' + 'a'.repeat(50) + '  ', 'a'.repeat(50));
+  await assertNameRejectedAsTooLong(' ' + 'a'.repeat(51) + ' ');
+});
+
+test('POST /api/items accepts a name of 26 emoji characters', async () => {
+  await assertNameCreatedAs('😀'.repeat(26), '😀'.repeat(26));
+});
+
+test('POST /api/items rejects a name of 51 emoji characters', async () => {
+  await assertNameRejectedAsTooLong('😀'.repeat(51));
+});
+
 test('GET /api/me without a session returns 401', async () => {
   await withServer(fakePool(), async (base) => {
     const res = await fetch(`${base}/api/me`);
