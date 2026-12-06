@@ -68,3 +68,43 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+// Stand-in for the pg pool backed by an in-memory items table: INSERT stores a row, SELECT returns the stored
+// rows, and both return only the columns their SQL names, so the response shows the fields the routes select.
+function itemsTablePool() {
+  const table = [];
+  const pick = (row, columns) =>
+    Object.fromEntries(columns.split(',').map((c) => c.trim()).map((c) => [c, row[c]]));
+  return {
+    query: async (sql, params) => {
+      const insert = /^INSERT INTO items \(name\) VALUES \(\$1\) RETURNING (.+)$/.exec(sql);
+      if (insert) {
+        const row = { id: table.length + 1, name: params[0], created_at: '2026-01-01T00:00:00Z' };
+        table.push(row);
+        return { rows: [pick(row, insert[1])] };
+      }
+      const select = /^SELECT (.+) FROM items ORDER BY id$/.exec(sql);
+      if (select) return { rows: table.map((row) => pick(row, select[1])) };
+      throw new Error(`unexpected query: ${sql}`);
+    },
+  };
+}
+
+test('GET /api/items lists a created item with its name field', async () => {
+  await withServer(itemsTablePool(), async (base) => {
+    const name = `Plan-Kiwi-${Date.now().toString(36)}`;
+    const created = await fetch(`${base}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    assert.equal(created.status, 201);
+
+    const res = await fetch(`${base}/api/items`);
+    assert.equal(res.status, 200);
+    const items = await res.json();
+    assert.ok(Array.isArray(items));
+    assert.deepEqual(items.map((item) => item.name), [name]);
+    assert.deepEqual(Object.keys(items[0]).sort(), ['created_at', 'id', 'name']);
+  });
+});
