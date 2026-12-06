@@ -62,6 +62,19 @@ test('POST /api/items creates an item with the trimmed name', async () => {
   });
 });
 
+test('GET /items serves a page headed only "Your items"', async () => {
+  await withServer(fakePool(), async (base) => {
+    const res = await fetch(`${base}/items`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /^text\/html/);
+    const html = await res.text();
+    const headings = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) =>
+      m[1].replace(/<[^>]*>/g, '').trim()
+    );
+    assert.deepEqual(headings, ['Your items']);
+  });
+});
+
 test('GET /api/me without a session returns 401', async () => {
   await withServer(fakePool(), async (base) => {
     const res = await fetch(`${base}/api/me`);
