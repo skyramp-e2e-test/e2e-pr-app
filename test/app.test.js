@@ -68,3 +68,78 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+test('POST /api/items rejects a 51-character name as too long and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'a'.repeat(51));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items accepts a 50-character name and stores it in full', async () => {
+  const pool = fakePool([{ id: 1, name: 'a'.repeat(50), created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'a'.repeat(50));
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, 'a'.repeat(50));
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, ['a'.repeat(50)]);
+  });
+});
+
+test('POST /api/items measures the name length after trimming surrounding whitespace', async () => {
+  const accepted = fakePool([{ id: 2, name: 'b'.repeat(50), created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(accepted, async (base) => {
+    const res = await postItem(base, '  ' + 'b'.repeat(50) + '  ');
+    assert.equal(res.status, 201);
+    assert.equal(accepted.queries.length, 1);
+    assert.deepEqual(accepted.queries[0].params, ['b'.repeat(50)]);
+  });
+
+  const rejected = fakePool();
+  await withServer(rejected, async (base) => {
+    const res = await postItem(base, '  ' + 'b'.repeat(51) + '  ');
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(rejected.queries.length, 0);
+  });
+});
+
+test('POST /api/items counts name length in characters, not UTF-8 bytes', async () => {
+  const accepted = fakePool([{ id: 3, name: 'é'.repeat(50), created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(accepted, async (base) => {
+    const res = await postItem(base, 'é'.repeat(50));
+    assert.equal(res.status, 201);
+    assert.equal(accepted.queries.length, 1);
+    assert.deepEqual(accepted.queries[0].params, ['é'.repeat(50)]);
+  });
+
+  const rejected = fakePool();
+  await withServer(rejected, async (base) => {
+    const res = await postItem(base, 'é'.repeat(51));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(rejected.queries.length, 0);
+  });
+});
+
+test('POST /api/items rejects a 1000-character name as too long, not with a server error', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'x'.repeat(1000));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(pool.queries.length, 0);
+  });
+});
