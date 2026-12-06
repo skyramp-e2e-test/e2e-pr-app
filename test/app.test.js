@@ -68,3 +68,32 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+test('GET /api/me without a session answers 401 with the reworded not-signed-in error', async () => {
+  await withServer(fakePool(), async (base) => {
+    const res = await fetch(`${base}/api/me`);
+    assert.equal(res.status, 401);
+    assert.match(res.headers.get('content-type'), /^application\/json/);
+    const body = await res.json();
+    assert.equal(typeof body.error, 'string');
+    assert.notEqual(body.error, 'Not signed in');
+    assert.match(body.error, /not signed in/i);
+    assert.equal('email' in body, false);
+  });
+});
+
+test('GET /api/me with an unsigned or tampered session cookie answers the same 401 as no cookie', async () => {
+  await withServer(fakePool(), async (base) => {
+    const noCookie = await fetch(`${base}/api/me`);
+    assert.equal(noCookie.status, 401);
+    const expected = await noCookie.json();
+
+    for (const cookie of ['session=alice@example.com', 'session=s%3Aalice%40example.com.badsig']) {
+      const res = await fetch(`${base}/api/me`, { headers: { cookie } });
+      assert.equal(res.status, 401, cookie);
+      const text = await res.text();
+      assert.equal(text.includes('alice@example.com'), false, cookie);
+      assert.deepEqual(JSON.parse(text), expected, cookie);
+    }
+  });
+});
