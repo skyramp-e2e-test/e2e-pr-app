@@ -1,0 +1,80 @@
+name: Bot pull request (test data)
+
+# Test data for the Testbot end-to-end suite (bot authors flow).
+# Each dispatch makes one commit on the given head branch as github-actions[bot],
+# and opens a pull request from it if none is open yet. Run it by hand
+# (Actions › Bot pull request › Run workflow) or with:
+#   gh workflow run bot-pr.yml -R skyramp-e2e-test/e2e-pr-app -f head=auto/x-09-15-<time>
+# Needs the repository setting "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  workflow_dispatch:
+    inputs:
+      head:
+        description: Head branch of the bot's pull request (must start with auto/ and contain 09-15)
+        required: true
+      base:
+        description: Base branch
+        required: false
+        default: main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: bot-pr-${{ inputs.head }}
+
+jobs:
+  bot-pr:
+    runs-on: ubuntu-latest
+    env:
+      HEAD: ${{ inputs.head }}
+      BASE: ${{ inputs.base }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the branch names
+        run: |
+          [[ "$HEAD" =~ ^auto/[a-z]-09-15-[a-z0-9-]+$ ]] || { echo "head must look like auto/<id>-09-15-<time>"; exit 1; }
+          [[ "$BASE" =~ ^[A-Za-z0-9._/-]+$ && "$BASE" != "$HEAD" ]] || { echo "bad base"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+          fetch-depth: 0
+
+      - name: Commit one change as the bot
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code --heads origin "$HEAD" >/dev/null; then
+            git fetch origin "$HEAD"
+            git checkout -B "$HEAD" "origin/$HEAD"
+          else
+            git checkout -b "$HEAD"
+          fi
+          n=$(( $(git rev-list --count "origin/$BASE..HEAD") + 1 ))
+          cat > src/bot-change.js <<EOF
+          'use strict';
+
+          // Written by the bot pull request workflow (test data), push ${n}.
+          function botChangeCount() {
+            return ${n};
+          }
+
+          module.exports = { botChangeCount };
+          EOF
+          git add src/bot-change.js
+          git commit -m "bot change ${n}"
+          git push origin "$HEAD"
+
+      - name: Open the pull request if none is open
+        run: |
+          open=$(gh pr list --head "$HEAD" --base "$BASE" --state open --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh pr create --head "$HEAD" --base "$BASE" \
+              --title "bot change for $HEAD" \
+              --body "Opened by the bot pull request workflow (test data for the Testbot end-to-end suite)."
+          else
+            echo "A pull request from $HEAD is already open; pushed one more commit."
+          fi
