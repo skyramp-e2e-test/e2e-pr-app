@@ -62,6 +62,72 @@ test('POST /api/items creates an item with the trimmed name', async () => {
   });
 });
 
+async function postItemName(base, name) {
+  const res = await fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test('POST /api/items with a 51-character name returns 400 too long and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const { status, body } = await postItemName(base, 'a'.repeat(51));
+    assert.equal(status, 400);
+    assert.equal(typeof body.error, 'string');
+    assert.match(body.error, /too long/i);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items with a 51-character name padded with spaces returns 400 too long', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const { status, body } = await postItemName(base, ' ' + 'a'.repeat(51) + ' ');
+    assert.equal(status, 400);
+    assert.equal(typeof body.error, 'string');
+    assert.match(body.error, /too long/i);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items with a 5000-character name returns 400 too long and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const { status, body } = await postItemName(base, 'a'.repeat(5000));
+    assert.equal(status, 400);
+    assert.equal(typeof body.error, 'string');
+    assert.match(body.error, /too long/i);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items with exactly 50 characters creates the item', async () => {
+  const name = 'a'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const { status, body } = await postItemName(base, name);
+    assert.equal(status, 201);
+    assert.equal(body.name, name);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items measures the limit on the trimmed name', async () => {
+  const name = 'a'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const { status, body } = await postItemName(base, '   ' + name + '   ');
+    assert.equal(status, 201);
+    assert.equal(body.name, name);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
 test('GET /api/me without a session returns 401', async () => {
   await withServer(fakePool(), async (base) => {
     const res = await fetch(`${base}/api/me`);
