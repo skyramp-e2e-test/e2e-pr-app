@@ -68,3 +68,62 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+test('POST /api/items with a 51-character name returns 400 "name is too long" and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'a'.repeat(51));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items with a name of exactly 50 characters creates it', async () => {
+  const name = 'b'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, name);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items counts the 50-character limit after trimming surrounding spaces', async () => {
+  const name = 'c'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, `  ${name}  `);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, name);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items refuses a 500-character name and a padded 51-character name', async () => {
+  const longPool = fakePool();
+  await withServer(longPool, async (base) => {
+    const res = await postItem(base, 'x'.repeat(500));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(longPool.queries.length, 0);
+  });
+  const paddedPool = fakePool();
+  await withServer(paddedPool, async (base) => {
+    const res = await postItem(base, ` ${'y'.repeat(51)} `);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(paddedPool.queries.length, 0);
+  });
+});
