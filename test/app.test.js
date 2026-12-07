@@ -62,6 +62,67 @@ test('POST /api/items creates an item with the trimmed name', async () => {
   });
 });
 
+function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+test('POST /api/items with a 51-character name returns 400 and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'a'.repeat(51));
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(typeof body.error, 'string');
+    assert.match(body.error, /too long/i);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items with an exactly 50-character name stores it unchanged', async () => {
+  const name = 'b'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, name);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items with a 1000-character name returns 400 and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'x'.repeat(1000));
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /too long/i);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items measures the name length after trimming', async () => {
+  const name = 'c'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, `   ${name}  `);
+    assert.equal(res.status, 201);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+
+  const refusedPool = fakePool();
+  await withServer(refusedPool, async (base) => {
+    const res = await postItem(base, `  ${'d'.repeat(51)} `);
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /too long/i);
+    assert.equal(refusedPool.queries.length, 0);
+  });
+});
+
 test('GET /api/me without a session returns 401', async () => {
   await withServer(fakePool(), async (base) => {
     const res = await fetch(`${base}/api/me`);
