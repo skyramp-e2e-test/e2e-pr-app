@@ -68,3 +68,90 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+function postItemJson(base, body) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+async function assertNameTooLong(res) {
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.equal(typeof body.error, 'string');
+  assert.match(body.error, /long|length|50|characters/i);
+}
+
+test('POST /api/items rejects a 51-character name and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItemJson(base, { name: 'a'.repeat(51) });
+    await assertNameTooLong(res);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items accepts a name of exactly 50 characters and stores it in full', async () => {
+  const name = 'a'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItemJson(base, { name });
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, name);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items accepts a 50-character name with surrounding spaces, storing it trimmed', async () => {
+  const name = 'a'.repeat(50);
+  const pool = fakePool([{ id: 1, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItemJson(base, { name: '   ' + name + '   ' });
+    assert.equal(res.status, 201);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items rejects a 51-character name with surrounding spaces and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItemJson(base, { name: ' ' + 'a'.repeat(51) + ' ' });
+    await assertNameTooLong(res);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items counts inner spaces toward the 50-character limit', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItemJson(base, { name: 'a'.repeat(25) + ' ' + 'a'.repeat(26) });
+    await assertNameTooLong(res);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items rejects a 10,000-character name without touching the database', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItemJson(base, { name: 'a'.repeat(10000) });
+    await assertNameTooLong(res);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items rejects a 51-character form-encoded name and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'name=' + 'a'.repeat(51),
+    });
+    await assertNameTooLong(res);
+    assert.equal(pool.queries.length, 0);
+  });
+});
