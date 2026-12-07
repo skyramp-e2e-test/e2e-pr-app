@@ -68,3 +68,67 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+test('POST /api/items accepts and stores a name of exactly 50 characters', async () => {
+  const created = { id: 1, name: 'a'.repeat(50), created_at: '2026-01-01T00:00:00Z' };
+  const pool = fakePool([created]);
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'a'.repeat(50) }),
+    });
+    assert.equal(res.status, 201);
+    assert.deepEqual(await res.json(), created);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, ['a'.repeat(50)]);
+  });
+});
+
+test('POST /api/items rejects a name of 51 characters and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'a'.repeat(51) }),
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(typeof body.error, 'string');
+    assert.match(body.error, /too long/i);
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items measures the name length after trimming surrounding spaces', async () => {
+  const created = { id: 2, name: 'b'.repeat(50), created_at: '2026-01-01T00:00:00Z' };
+  const pool = fakePool([created]);
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: '   ' + 'b'.repeat(50) + '   ' }),
+    });
+    assert.equal(res.status, 201);
+    assert.deepEqual(await res.json(), created);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, ['b'.repeat(50)]);
+  });
+});
+
+test('POST /api/items refuses a 10,000-character name with 400, not a server error', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await fetch(`${base}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'x'.repeat(10000) }),
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(typeof body.error, 'string');
+    assert.match(body.error, /too long/i);
+    assert.equal(pool.queries.length, 0);
+  });
+});
