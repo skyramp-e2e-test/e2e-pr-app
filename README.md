@@ -1,5 +1,7 @@
 # e2e-pr-app
 
+See below for how to run the app.
+
 A small Node.js (Express) + PostgreSQL app used to test Testbot runs on pull requests. Owner: agent d.
 
 ## What's inside
