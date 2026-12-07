@@ -6,7 +6,7 @@ const cookieParser = require('cookie-parser');
 const { verifyPassword } = require('./passwords');
 
 const SESSION_COOKIE = 'session';
-const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 
 function createApp({ pool, signingSecret }) {
   const app = express();
