@@ -68,3 +68,25 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+test('GET /api/items returns the created item with the name the Items page shows', async () => {
+  const row = { id: 7, name: 'F1 Api 1', created_at: '2026-01-01T00:00:00Z' };
+  const pool = fakePool([row]);
+  await withServer(pool, async (base) => {
+    const created = await fetch(`${base}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'F1 Api 1' }),
+    });
+    assert.equal(created.status, 201);
+    const body = await created.json();
+    assert.equal(body.name, 'F1 Api 1');
+
+    const res = await fetch(`${base}/api/items`);
+    assert.equal(res.status, 200);
+    const items = await res.json();
+    const element = items.find((item) => item.id === body.id);
+    assert.equal(element.name, 'F1 Api 1');
+    assert.deepEqual(Object.keys(element).sort(), ['created_at', 'id', 'name']);
+  });
+});
