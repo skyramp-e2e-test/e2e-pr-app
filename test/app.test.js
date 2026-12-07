@@ -68,3 +68,88 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+// Stand-in for the pg pool that keeps items in memory, so a test can read back
+// through GET /api/items what POST /api/items stored.
+function itemsPool() {
+  const items = [];
+  return {
+    items,
+    query: async (sql, params) => {
+      if (sql.startsWith('INSERT INTO items')) {
+        const item = { id: items.length + 1, name: params[0], created_at: new Date().toISOString() };
+        items.push(item);
+        return { rows: [item] };
+      }
+      if (sql.startsWith('SELECT id, name, created_at FROM items')) return { rows: [...items] };
+      throw new Error(`unexpected query: ${sql}`);
+    },
+  };
+}
+
+function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+async function listItems(base) {
+  const res = await fetch(`${base}/api/items`);
+  assert.equal(res.status, 200);
+  return res.json();
+}
+
+async function assertRefusedAsTooLong(base, name) {
+  const before = await listItems(base);
+  const res = await postItem(base, name);
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { error: 'name is too long' });
+  const after = await listItems(base);
+  assert.equal(after.length, before.length);
+  assert.equal(after.filter((item) => item.name === name.trim()).length, 0);
+}
+
+test('POST /api/items refuses a 51-character name as too long and stores nothing', async () => {
+  const pool = itemsPool();
+  await withServer(pool, async (base) => {
+    await postItem(base, 'Milk');
+    await assertRefusedAsTooLong(base, 'a'.repeat(51));
+  });
+});
+
+test('POST /api/items accepts a name of exactly 50 characters', async () => {
+  await withServer(itemsPool(), async (base) => {
+    const name = `b50-${Date.now()}`.padEnd(50, 'x');
+    assert.equal(name.length, 50);
+    const res = await postItem(base, name);
+    assert.equal(res.status, 201);
+    const created = await res.json();
+    assert.equal(created.name, name);
+    assert.equal(typeof created.id, 'number');
+    const listed = (await listItems(base)).filter((item) => item.id === created.id);
+    assert.deepEqual(listed.map((item) => item.name), [name]);
+  });
+});
+
+test('POST /api/items applies the 50-character limit to the trimmed name', async () => {
+  await withServer(itemsPool(), async (base) => {
+    const name50 = `p50-${Date.now()}`.padEnd(50, 'y');
+    const res = await postItem(base, `  ${name50}  `);
+    assert.equal(res.status, 201);
+    const created = await res.json();
+    assert.equal(created.name, name50);
+    const listed = (await listItems(base)).filter((item) => item.id === created.id);
+    assert.deepEqual(listed.map((item) => item.name), [name50]);
+
+    const name51 = `p51-${Date.now()}`.padEnd(51, 'y');
+    await assertRefusedAsTooLong(base, `  ${name51}  `);
+  });
+});
+
+test('POST /api/items refuses a 1000-character name as too long and stores nothing', async () => {
+  await withServer(itemsPool(), async (base) => {
+    await assertRefusedAsTooLong(base, 'z'.repeat(1000));
+  });
+});
