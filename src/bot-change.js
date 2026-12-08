@@ -1,8 +1,8 @@
 'use strict';
 
-// Written by the bot pull request workflow (test data), push 2.
+// Written by the bot pull request workflow (test data), push 3.
 function botChangeCount() {
-  return 2;
+  return 3;
 }
 
 module.exports = { botChangeCount };
