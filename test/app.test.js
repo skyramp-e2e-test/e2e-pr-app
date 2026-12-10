@@ -68,3 +68,66 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+test('POST /api/items refuses a 51-character name as too long and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'a'.repeat(51));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items still creates an item with a name of exactly 50 characters', async () => {
+  const name = 'b'.repeat(50);
+  const pool = fakePool([{ id: 2, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, name);
+    assert.equal(pool.queries.length, 1);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items writes nothing for any refused too-long name', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    for (const name of ['e'.repeat(51), 'f'.repeat(200)]) {
+      const res = await postItem(base, name);
+      assert.equal(res.status, 400);
+      assert.deepEqual(await res.json(), { error: 'name is too long' });
+    }
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items measures the trimmed name: 50 characters padded with spaces is created trimmed', async () => {
+  const name = 'c'.repeat(50);
+  const pool = fakePool([{ id: 3, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, `   ${name}  `);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, name);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items refuses 51 characters after trimming even when padded with spaces', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, `  ${'d'.repeat(51)} `);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(pool.queries.length, 0);
+  });
+});
