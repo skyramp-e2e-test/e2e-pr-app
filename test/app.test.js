@@ -68,3 +68,15 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+test('GET /items shows the level-1 heading "Your items"', async () => {
+  await withServer(fakePool(), async (base) => {
+    const res = await fetch(`${base}/items`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /^text\/html/);
+    const body = await res.text();
+    const headings = [...body.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => m[1].trim());
+    assert.deepEqual(headings, ['Your items']);
+    assert.doesNotMatch(body, /<h1\b[^>]*>\s*Items\s*<\/h1>/i);
+  });
+});
