@@ -68,3 +68,15 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+test('GET /items serves the page with the level-1 heading "Your items"', async () => {
+  await withServer(fakePool(), async (base) => {
+    const res = await fetch(`${base}/items`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /^text\/html\b/);
+    const html = await res.text();
+    assert.ok(html.includes('<h1>Your items</h1>'), 'expected <h1>Your items</h1>');
+    assert.ok(!html.includes('<h1>Items</h1>'), 'expected no <h1>Items</h1>');
+    assert.ok(html.includes('<title>Items - E2E PR App</title>'), 'expected the page title to stay');
+  });
+});
