@@ -68,3 +68,65 @@ test('GET /api/me without a session returns 401', async () => {
     assert.equal(res.status, 401);
   });
 });
+
+async function postItem(base, name) {
+  return fetch(`${base}/api/items`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}
+
+test('POST /api/items rejects a 51-character name as too long and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'A'.repeat(51));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items accepts a name of exactly 50 characters and stores it as sent', async () => {
+  const name = 'x'.repeat(40) + '0123456789';
+  const pool = fakePool([{ id: 7, name, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, name);
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.name, name);
+    assert.equal(body.id, 7);
+    assert.equal(pool.queries.length, 1);
+    assert.match(pool.queries[0].sql, /^INSERT INTO items/);
+    assert.deepEqual(pool.queries[0].params, [name]);
+  });
+});
+
+test('POST /api/items rejects a 500-character name as too long and writes nothing', async () => {
+  const pool = fakePool();
+  await withServer(pool, async (base) => {
+    const res = await postItem(base, 'a'.repeat(500));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(pool.queries.length, 0);
+  });
+});
+
+test('POST /api/items applies the 50-character limit to the trimmed name', async () => {
+  const fifty = 'b'.repeat(50);
+  const accepted = fakePool([{ id: 8, name: fifty, created_at: '2026-01-01T00:00:00Z' }]);
+  await withServer(accepted, async (base) => {
+    const res = await postItem(base, `   ${fifty}   `);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).name, fifty);
+    assert.deepEqual(accepted.queries[0].params, [fifty]);
+  });
+
+  const rejected = fakePool();
+  await withServer(rejected, async (base) => {
+    const res = await postItem(base, `  ${'c'.repeat(51)}  `);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'name is too long' });
+    assert.equal(rejected.queries.length, 0);
+  });
+});
